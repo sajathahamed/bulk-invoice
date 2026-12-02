@@ -1,16 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { databaseConfigured, isVercel } from "@/lib/runtime-env";
 
 const SETUP_PATH = "/setup-database";
 
-function productionReady(): boolean {
-  if (process.env.VERCEL !== "1") return true;
-  const url = process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL_NON_POOLING;
-  return Boolean(url) && (process.env.SESSION_SECRET?.trim().length ?? 0) >= 32;
-}
-
 export function middleware(request: NextRequest) {
-  if (productionReady()) return NextResponse.next();
+  if (!isVercel() || databaseConfigured()) return NextResponse.next();
   const { pathname } = request.nextUrl;
   if (pathname === SETUP_PATH || pathname.startsWith("/_next") || pathname === "/icon.svg" || pathname === "/favicon.ico") {
     return NextResponse.next();

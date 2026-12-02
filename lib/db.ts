@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { databaseUrl, isVercel } from "@/lib/runtime-env";
 
 export type SqlValue = string | number | bigint | null | Uint8Array;
 
@@ -33,17 +34,7 @@ export function dataDir(): string {
   return process.env.WE4U_DATA_DIR || path.join(process.cwd(), "data");
 }
 
-export function databaseUrl(): string | undefined {
-  return process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL_NON_POOLING;
-}
-
-export function isVercel(): boolean {
-  return process.env.VERCEL === "1";
-}
-
-export function databaseConfigured(): boolean {
-  return Boolean(databaseUrl()) && (process.env.SESSION_SECRET?.trim().length ?? 0) >= 32;
-}
+export { databaseConfigured, databaseUrl, isVercel } from "@/lib/runtime-env";
 
 export async function getDb(): Promise<Db> {
   const current = txStore.getStore();
