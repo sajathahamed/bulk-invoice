@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["exceljs", "bcryptjs", "pdf-lib", "@pdf-lib/fontkit"],
+  serverExternalPackages: ["exceljs", "bcryptjs", "pdf-lib", "@pdf-lib/fontkit", "postgres"],
   async headers() {
     return [
       {

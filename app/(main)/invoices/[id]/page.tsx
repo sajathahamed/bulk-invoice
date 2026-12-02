@@ -7,7 +7,7 @@ import { getInvoice } from "@/lib/invoices";
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const invoice = getInvoice(id);
+  const invoice = await getInvoice(id);
   if (!invoice) notFound();
   return (
     <div className="space-y-6">

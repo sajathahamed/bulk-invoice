@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { getDb } from "@/lib/db";
+import { asNumber, asString, asStringOrNull, getDb } from "@/lib/db";
 import type { AuthUser, AuditEntry } from "@/lib/types";
-import { asString, asStringOrNull } from "@/lib/db";
 
-export function writeAudit(
+export async function writeAudit(
   user: Pick<AuthUser, "id" | "username"> | null,
   action: string,
   entityType: string,
   entityId: string | null,
   summary: string,
 ) {
-  getDb()
+  const db = await getDb();
+  await db
     .prepare(
       `INSERT INTO audit_log (id, user_id, username, action, entity_type, entity_id, summary, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -27,17 +27,18 @@ export function writeAudit(
     );
 }
 
-export function listAudit(page: number, pageSize: number): { rows: AuditEntry[]; total: number } {
-  const db = getDb();
-  const total = asNumberRow(db.prepare("SELECT COUNT(*) AS n FROM audit_log").get());
+export async function listAudit(page: number, pageSize: number): Promise<{ rows: AuditEntry[]; total: number }> {
+  const db = await getDb();
+  const total = asNumber((await db.prepare("SELECT COUNT(*) AS n FROM audit_log").get()) ?? { n: 0 }, "n");
   const offset = (page - 1) * pageSize;
-  const rows = db
-    .prepare(
-      `SELECT id, username, action, entity_type, entity_id, summary, created_at
-       FROM audit_log ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-    )
-    .all(pageSize, offset)
-    .map((row) => ({
+  const rows = (
+    await db
+      .prepare(
+        `SELECT id, username, action, entity_type, entity_id, summary, created_at
+         FROM audit_log ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+      )
+      .all(pageSize, offset)
+  ).map((row) => ({
       id: asString(row, "id"),
       username: asStringOrNull(row, "username"),
       action: asString(row, "action"),
@@ -47,11 +48,4 @@ export function listAudit(page: number, pageSize: number): { rows: AuditEntry[];
       createdAt: asString(row, "created_at"),
     }));
   return { rows, total };
-}
-
-function asNumberRow(row: Record<string, import("node:sqlite").SqlValue> | undefined): number {
-  const value = row?.n;
-  if (typeof value === "number") return value;
-  if (typeof value === "bigint") return Number(value);
-  return 0;
 }

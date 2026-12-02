@@ -3,7 +3,9 @@ import { PageHeader } from "@/components/ui";
 import { RECONSTRUCTED_LABEL, RECONSTRUCTION_NOTE } from "@/lib/company";
 import { listInvoiceableCustomers, listPackages } from "@/lib/customers";
 
-export default function GeneratePage() {
+export default async function GeneratePage() {
+  const customers = await listInvoiceableCustomers();
+  const packages = await listPackages();
   return (
     <div>
       <PageHeader
@@ -14,7 +16,7 @@ export default function GeneratePage() {
         <p className="font-semibold">{RECONSTRUCTED_LABEL}</p>
         <p className="mt-1">{RECONSTRUCTION_NOTE}</p>
       </div>
-      <BulkGenerator customers={listInvoiceableCustomers()} packages={listPackages()} />
+      <BulkGenerator customers={customers} packages={packages} />
     </div>
   );
 }

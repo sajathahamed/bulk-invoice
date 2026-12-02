@@ -7,7 +7,7 @@ export async function POST(request: Request) {
     assertSameOrigin(request);
     await requireUser();
     const body = (await readBody(request)) as { ids?: unknown };
-    return jsonOk(previewInvoices(body.ids));
+    return jsonOk(await previewInvoices(body.ids));
   } catch (error) {
     return toErrorResponse(error);
   }

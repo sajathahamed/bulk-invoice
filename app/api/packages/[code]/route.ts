@@ -7,7 +7,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ code:
     assertSameOrigin(request);
     const user = await requireUser();
     const { code } = await context.params;
-    updatePackage(user, code, await readBody(request));
+    await updatePackage(user, code, await readBody(request));
     return jsonOk({ ok: true });
   } catch (error) {
     return toErrorResponse(error);

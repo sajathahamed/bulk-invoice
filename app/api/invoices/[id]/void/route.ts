@@ -7,7 +7,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     assertSameOrigin(request);
     const user = await requireUser();
     const { id } = await context.params;
-    voidInvoice(user, id, await readBody(request));
+    await voidInvoice(user, id, await readBody(request));
     return jsonOk({ ok: true });
   } catch (error) {
     return toErrorResponse(error);

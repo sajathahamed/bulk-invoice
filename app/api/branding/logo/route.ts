@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 export async function GET() {
   try {
     await requireUser();
-    const logo = currentLogo();
+    const logo = await currentLogo();
     if (!logo) throw new HttpError(404, "No logo has been uploaded.");
     return new NextResponse(new Uint8Array(logo.bytes) as unknown as BodyInit, {
       headers: {
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const file = form.get("logo");
     if (!(file instanceof File)) throw new HttpError(400, "Choose a PNG or JPG logo.");
-    saveLogo(user, Buffer.from(await file.arrayBuffer()));
+    await saveLogo(user, Buffer.from(await file.arrayBuffer()));
     return jsonOk({ ok: true });
   } catch (error) {
     return toErrorResponse(error);

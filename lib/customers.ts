@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { writeAudit } from "@/lib/audit";
-import { asNumber, asString, asStringOrNull, getDb } from "@/lib/db";
+import { asNumber, asString, asStringOrNull, getDb, withTransaction, type Row } from "@/lib/db";
 import { HttpError } from "@/lib/http";
 import { isIsoDate, todayInColombo } from "@/lib/format";
 import type {
@@ -51,18 +51,20 @@ const SUBSCRIPTION_ALIASES: Record<string, string> = {
   "three years": "3years",
 };
 
-export function listPackages(): PackageRecord[] {
-  return getDb()
+export async function listPackages(): Promise<PackageRecord[]> {
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `SELECT code, name, duration_label, duration_months, list_price_cents, list_currency, description, updated_at
        FROM packages ORDER BY duration_months`,
     )
-    .all()
-    .map(mapPackage);
+    .all();
+  return rows.map(mapPackage);
 }
 
-export function getPackage(code: string): PackageRecord | null {
-  const row = getDb()
+export async function getPackage(code: string): Promise<PackageRecord | null> {
+  const db = await getDb();
+  const row = await db
     .prepare(
       `SELECT code, name, duration_label, duration_months, list_price_cents, list_currency, description, updated_at
        FROM packages WHERE code = ?`,
@@ -71,7 +73,7 @@ export function getPackage(code: string): PackageRecord | null {
   return row ? mapPackage(row) : null;
 }
 
-function mapPackage(row: Record<string, import("node:sqlite").SqlValue>): PackageRecord {
+function mapPackage(row: Row): PackageRecord {
   return {
     code: asString(row, "code"),
     name: asString(row, "name"),
@@ -84,7 +86,7 @@ function mapPackage(row: Record<string, import("node:sqlite").SqlValue>): Packag
   };
 }
 
-export function resolveSubscription(raw: string, packages = listPackages()): string | null {
+export function resolveSubscription(raw: string, packages: PackageRecord[]): string | null {
   const key = raw.trim().toLowerCase().replace(/\s+/g, " ");
   if (!key) return null;
   if (SUBSCRIPTION_ALIASES[key]) return SUBSCRIPTION_ALIASES[key];
@@ -154,10 +156,11 @@ function isPlaceholder(value: string): boolean {
   return PLACEHOLDERS.has(value.trim().toLowerCase());
 }
 
-export function parseCustomerFields(input: Record<string, unknown>, packages = listPackages()): {
+export async function parseCustomerFields(input: Record<string, unknown>, packages?: PackageRecord[]): Promise<{
   errors: string[];
   value: CustomerInput | null;
-} {
+}> {
+  const packageList = packages ?? (await listPackages());
   const errors: string[] = [];
   const customerId = cleanLine(input.customerId, 40);
   const fullName = cleanLine(input.fullName, 120);
@@ -179,7 +182,7 @@ export function parseCustomerFields(input: Record<string, unknown>, packages = l
     errors.push("Mobile number is missing or not a usable phone number.");
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push("Email address is missing or invalid.");
-  const subscriptionCode = resolveSubscription(subscriptionRaw, packages);
+  const subscriptionCode = resolveSubscription(subscriptionRaw, packageList);
   if (!subscriptionCode) {
     errors.push("Subscription type must be Monthly, Yearly, 2 Years or 3 Years.");
   }
@@ -218,7 +221,7 @@ export function parseCustomerFields(input: Record<string, unknown>, packages = l
   };
 }
 
-function mapCustomer(row: Record<string, import("node:sqlite").SqlValue>): CustomerRecord {
+function mapCustomer(row: Row): CustomerRecord {
   return {
     id: asString(row, "id"),
     customerId: asString(row, "customer_id"),
@@ -246,13 +249,15 @@ const CUSTOMER_SELECT = `
   LEFT JOIN users u ON u.id = c.verified_by
 `;
 
-export function getCustomer(id: string): CustomerRecord | null {
-  const row = getDb().prepare(`${CUSTOMER_SELECT} WHERE c.id = ?`).get(id);
+export async function getCustomer(id: string): Promise<CustomerRecord | null> {
+  const db = await getDb();
+  const row = await db.prepare(`${CUSTOMER_SELECT} WHERE c.id = ?`).get(id);
   return row ? mapCustomer(row) : null;
 }
 
-export function getIssuedInvoiceNumber(customerRowId: string): string | null {
-  const row = getDb()
+export async function getIssuedInvoiceNumber(customerRowId: string): Promise<string | null> {
+  const db = await getDb();
+  const row = await db
     .prepare(`SELECT invoice_number FROM invoices WHERE customer_row_id = ? AND status = 'issued' LIMIT 1`)
     .get(customerRowId);
   return row ? asString(row, "invoice_number") : null;
@@ -262,13 +267,13 @@ function likeTerm(value: string): string {
   return `%${value.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 }
 
-export function listCustomers(options: {
+export async function listCustomers(options: {
   q?: string;
   status?: string;
   packageCode?: string;
   page: number;
   pageSize: number;
-}): { rows: CustomerRecord[]; total: number } {
+}): Promise<{ rows: CustomerRecord[]; total: number }> {
   const where: string[] = [];
   const params: Array<string | number> = [];
   const q = options.q?.trim() ?? "";
@@ -288,40 +293,41 @@ export function listCustomers(options: {
     params.push(options.packageCode);
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
-  const db = getDb();
-  const totalRow = db.prepare(`SELECT COUNT(*) AS n FROM customers c ${clause}`).get(...params) as
-    | { n?: number | bigint }
-    | undefined;
+  const db = await getDb();
+  const totalRow = await db.prepare(`SELECT COUNT(*) AS n FROM customers c ${clause}`).get(...params);
   const total = Number(totalRow?.n ?? 0);
-  const rows = db
-    .prepare(`${CUSTOMER_SELECT} ${clause} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`)
-    .all(...params, options.pageSize, (options.page - 1) * options.pageSize)
-    .map(mapCustomer);
+  const rows = (
+    await db
+      .prepare(`${CUSTOMER_SELECT} ${clause} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`)
+      .all(...params, options.pageSize, (options.page - 1) * options.pageSize)
+  ).map(mapCustomer);
   return { rows, total };
 }
 
-export function listInvoiceableCustomers(): CustomerRecord[] {
-  return getDb()
+export async function listInvoiceableCustomers(): Promise<CustomerRecord[]> {
+  const db = await getDb();
+  const rows = await db
     .prepare(
       `${CUSTOMER_SELECT}
        WHERE c.verification_status = 'verified'
          AND NOT EXISTS (
            SELECT 1 FROM invoices i WHERE i.customer_row_id = c.id AND i.status = 'issued'
          )
-       ORDER BY c.customer_id COLLATE NOCASE`,
+       ORDER BY LOWER(c.customer_id)`,
     )
-    .all()
-    .map(mapCustomer);
+    .all();
+  return rows.map(mapCustomer);
 }
 
 function digits(mobile: string): string {
   return mobile.replace(/\D/g, "");
 }
 
-export function findDuplicateHits(input: CustomerInput, excludeId?: string): DuplicateHit[] {
-  const rows = getDb()
-    .prepare(`SELECT id, customer_id, full_name, mobile, email FROM customers`)
-    .all()
+export async function findDuplicateHits(input: CustomerInput, excludeId?: string): Promise<DuplicateHit[]> {
+  const db = await getDb();
+  const rows = (
+    await db.prepare(`SELECT id, customer_id, full_name, mobile, email FROM customers`).all()
+  )
     .map((row) => ({
       id: asString(row, "id"),
       customerId: asString(row, "customer_id"),
@@ -347,10 +353,11 @@ export function findDuplicateHits(input: CustomerInput, excludeId?: string): Dup
   return hits;
 }
 
-export function findDuplicateGroups(): DuplicateGroup[] {
-  const rows = getDb()
-    .prepare(`SELECT id, customer_id, full_name, mobile, email FROM customers`)
-    .all()
+export async function findDuplicateGroups(): Promise<DuplicateGroup[]> {
+  const db = await getDb();
+  const rows = (
+    await db.prepare(`SELECT id, customer_id, full_name, mobile, email FROM customers`).all()
+  )
     .map((row) => ({
       id: asString(row, "id"),
       customerId: asString(row, "customer_id"),
@@ -388,17 +395,18 @@ export function findDuplicateGroups(): DuplicateGroup[] {
   return groups;
 }
 
-export function duplicateCustomerIds(): Set<string> {
+export async function duplicateCustomerIds(): Promise<Set<string>> {
   const ids = new Set<string>();
-  for (const group of findDuplicateGroups()) {
+  for (const group of await findDuplicateGroups()) {
     for (const customer of group.customers) ids.add(customer.id);
   }
   return ids;
 }
 
-function customerIdTaken(customerId: string, excludeId?: string): boolean {
-  const row = getDb()
-    .prepare(`SELECT id FROM customers WHERE customer_id = ? COLLATE NOCASE AND id <> ?`)
+async function customerIdTaken(customerId: string, excludeId?: string): Promise<boolean> {
+  const db = await getDb();
+  const row = await db
+    .prepare(`SELECT id FROM customers WHERE LOWER(customer_id) = LOWER(?) AND id <> ?`)
     .get(customerId, excludeId ?? "");
   return Boolean(row);
 }
@@ -414,21 +422,22 @@ function paymentChanged(existing: CustomerRecord, next: CustomerInput): boolean 
   );
 }
 
-export function createCustomer(actor: AuthUser, body: unknown) {
+export async function createCustomer(actor: AuthUser, body: unknown) {
   const input = (body ?? {}) as Record<string, unknown>;
-  const parsed = parseCustomerFields(input);
+  const parsed = await parseCustomerFields(input);
   if (!parsed.value) throw new HttpError(400, parsed.errors[0] ?? "Customer details are incomplete.");
-  if (customerIdTaken(parsed.value.customerId)) {
+  if (await customerIdTaken(parsed.value.customerId)) {
     throw new HttpError(409, `Customer ID ${parsed.value.customerId} already exists.`);
   }
-  const duplicates = findDuplicateHits(parsed.value).filter((hit) => hit.reason !== "Same customer ID");
+  const duplicates = (await findDuplicateHits(parsed.value)).filter((hit) => hit.reason !== "Same customer ID");
   if (duplicates.length && input.acknowledgeDuplicates !== true) {
     throw new HttpError(409, "Possible duplicate customer records.", { duplicates });
   }
   const id = randomUUID();
   const now = new Date().toISOString();
   const value = parsed.value;
-  getDb()
+  const db = await getDb();
+  await db
     .prepare(
       `INSERT INTO customers (
         id, customer_id, full_name, mobile, email, subscription_code, payment_date, amount_cents, currency,
@@ -452,15 +461,15 @@ export function createCustomer(actor: AuthUser, body: unknown) {
       now,
       actor.id,
     );
-  writeAudit(actor, "customer.create", "customer", id, `Added customer ${value.customerId} as pending verification.`);
+  await writeAudit(actor, "customer.create", "customer", id, `Added customer ${value.customerId} as pending verification.`);
   return id;
 }
 
-export function updateCustomer(actor: AuthUser, id: string, body: unknown) {
-  const existing = getCustomer(id);
+export async function updateCustomer(actor: AuthUser, id: string, body: unknown) {
+  const existing = await getCustomer(id);
   if (!existing) throw new HttpError(404, "Customer not found.");
   const input = (body ?? {}) as Record<string, unknown>;
-  const parsed = parseCustomerFields({
+  const parsed = await parseCustomerFields({
     customerId: input.customerId ?? existing.customerId,
     fullName: input.fullName,
     mobile: input.mobile,
@@ -474,25 +483,26 @@ export function updateCustomer(actor: AuthUser, id: string, body: unknown) {
     paymentReference: input.paymentReference,
   });
   if (!parsed.value) throw new HttpError(400, parsed.errors[0] ?? "Customer details are incomplete.");
-  if (customerIdTaken(parsed.value.customerId, id)) {
+  if (await customerIdTaken(parsed.value.customerId, id)) {
     throw new HttpError(409, `Customer ID ${parsed.value.customerId} already exists.`);
   }
   const changedPayment = paymentChanged(existing, parsed.value);
-  const issued = getIssuedInvoiceNumber(id);
+  const issued = await getIssuedInvoiceNumber(id);
   if (issued && changedPayment) {
     throw new HttpError(
       409,
       `Payment details are locked because invoice ${issued} is issued. Void that invoice before correcting the payment.`,
     );
   }
-  const duplicates = findDuplicateHits(parsed.value, id);
+  const duplicates = await findDuplicateHits(parsed.value, id);
   if (duplicates.length && input.acknowledgeDuplicates !== true) {
     throw new HttpError(409, "Possible duplicate customer records.", { duplicates });
   }
   const now = new Date().toISOString();
   const value = parsed.value;
   const resetVerification = changedPayment;
-  getDb()
+  const db = await getDb();
+  await db
     .prepare(
       `UPDATE customers SET
         customer_id = ?, full_name = ?, mobile = ?, email = ?, subscription_code = ?, payment_date = ?,
@@ -514,11 +524,11 @@ export function updateCustomer(actor: AuthUser, id: string, body: unknown) {
       resetVerification ? "pending" : existing.verificationStatus,
       resetVerification ? null : existing.verificationNote,
       resetVerification ? null : existing.verifiedAt,
-      resetVerification ? null : verifiedById(id),
+      resetVerification ? null : await verifiedById(id),
       now,
       id,
     );
-  writeAudit(
+  await writeAudit(
     actor,
     "customer.update",
     "customer",
@@ -529,23 +539,24 @@ export function updateCustomer(actor: AuthUser, id: string, body: unknown) {
   );
 }
 
-function verifiedById(customerRowId: string): string | null {
-  const row = getDb().prepare("SELECT verified_by FROM customers WHERE id = ?").get(customerRowId);
+async function verifiedById(customerRowId: string): Promise<string | null> {
+  const db = await getDb();
+  const row = await db.prepare("SELECT verified_by FROM customers WHERE id = ?").get(customerRowId);
   return row ? asStringOrNull(row, "verified_by") : null;
 }
 
-export function setVerification(actor: AuthUser, id: string, body: unknown) {
-  const existing = getCustomer(id);
+export async function setVerification(actor: AuthUser, id: string, body: unknown) {
+  const existing = await getCustomer(id);
   if (!existing) throw new HttpError(404, "Customer not found.");
   const input = (body ?? {}) as { action?: unknown; confirm?: unknown; note?: unknown };
   const action = input.action;
   const note = cleanLine(input.note, 300);
-  const issued = getIssuedInvoiceNumber(id);
+  const issued = await getIssuedInvoiceNumber(id);
   if (action === "verify") {
     if (input.confirm !== true) {
       throw new HttpError(400, "Confirm that the payment date, amount, currency, method and reference match the records.");
     }
-    const parsed = parseCustomerFields({
+    const parsed = await parseCustomerFields({
       ...existing,
       amount: (existing.amountCents / 100).toFixed(2),
     });
@@ -553,12 +564,13 @@ export function setVerification(actor: AuthUser, id: string, body: unknown) {
       throw new HttpError(400, parsed.errors[0] ?? "This record is incomplete and cannot be verified.");
     }
     const now = new Date().toISOString();
-    getDb()
+    const db = await getDb();
+    await db
       .prepare(
         `UPDATE customers SET verification_status = 'verified', verification_note = ?, verified_at = ?, verified_by = ?, updated_at = ? WHERE id = ?`,
       )
       .run(note || null, now, actor.id, now, id);
-    writeAudit(actor, "customer.verify", "customer", id, `Verified the recorded payment for customer ${existing.customerId}.`);
+    await writeAudit(actor, "customer.verify", "customer", id, `Verified the recorded payment for customer ${existing.customerId}.`);
     return;
   }
   if (action === "reject") {
@@ -567,12 +579,13 @@ export function setVerification(actor: AuthUser, id: string, body: unknown) {
     }
     if (note.length < 5) throw new HttpError(400, "Enter a short reason for rejecting this record.");
     const now = new Date().toISOString();
-    getDb()
+    const db = await getDb();
+    await db
       .prepare(
         `UPDATE customers SET verification_status = 'rejected', verification_note = ?, verified_at = NULL, verified_by = NULL, updated_at = ? WHERE id = ?`,
       )
       .run(note, now, id);
-    writeAudit(actor, "customer.reject", "customer", id, `Rejected customer ${existing.customerId}. ${note}`);
+    await writeAudit(actor, "customer.reject", "customer", id, `Rejected customer ${existing.customerId}. ${note}`);
     return;
   }
   if (action === "revoke") {
@@ -581,34 +594,36 @@ export function setVerification(actor: AuthUser, id: string, body: unknown) {
     }
     if (note.length < 8) throw new HttpError(400, "Enter why this verification is being withdrawn.");
     const now = new Date().toISOString();
-    getDb()
+    const db = await getDb();
+    await db
       .prepare(
         `UPDATE customers SET verification_status = 'pending', verification_note = ?, verified_at = NULL, verified_by = NULL, updated_at = ? WHERE id = ?`,
       )
       .run(note, now, id);
-    writeAudit(actor, "customer.revoke", "customer", id, `Returned customer ${existing.customerId} to pending verification. ${note}`);
+    await writeAudit(actor, "customer.revoke", "customer", id, `Returned customer ${existing.customerId} to pending verification. ${note}`);
     return;
   }
   throw new HttpError(400, "Choose verify, reject or revoke.");
 }
 
-export function deleteCustomer(actor: AuthUser, id: string, body: unknown) {
-  const existing = getCustomer(id);
+export async function deleteCustomer(actor: AuthUser, id: string, body: unknown) {
+  const existing = await getCustomer(id);
   if (!existing) throw new HttpError(404, "Customer not found.");
   const confirmId = cleanLine((body as { confirmCustomerId?: unknown })?.confirmCustomerId, 40);
   if (confirmId !== existing.customerId) {
     throw new HttpError(400, "Type the customer ID to confirm removal.");
   }
-  const invoice = getDb().prepare("SELECT invoice_number FROM invoices WHERE customer_row_id = ? LIMIT 1").get(id);
+  const db = await getDb();
+  const invoice = await db.prepare("SELECT invoice_number FROM invoices WHERE customer_row_id = ? LIMIT 1").get(id);
   if (invoice) {
     throw new HttpError(409, "This customer has invoice history and cannot be removed.");
   }
-  getDb().prepare("DELETE FROM customers WHERE id = ?").run(id);
-  writeAudit(actor, "customer.delete", "customer", id, `Removed customer ${existing.customerId} before any invoice was issued.`);
+  await db.prepare("DELETE FROM customers WHERE id = ?").run(id);
+  await writeAudit(actor, "customer.delete", "customer", id, `Removed customer ${existing.customerId} before any invoice was issued.`);
 }
 
-export function updatePackage(actor: AuthUser, code: string, body: unknown) {
-  const existing = getPackage(code);
+export async function updatePackage(actor: AuthUser, code: string, body: unknown) {
+  const existing = await getPackage(code);
   if (!existing) throw new HttpError(404, "Subscription package not found.");
   const input = (body ?? {}) as { listPrice?: unknown; listCurrency?: unknown; description?: unknown };
   const cents = parseAmountToCents(input.listPrice);
@@ -618,12 +633,13 @@ export function updatePackage(actor: AuthUser, code: string, body: unknown) {
   if (currency !== "LKR" && currency !== "USD") throw new HttpError(400, "List price currency must be LKR or USD.");
   if (description.length < 10) throw new HttpError(400, "Enter the service description used on invoices.");
   const now = new Date().toISOString();
-  getDb()
+  const db = await getDb();
+  await db
     .prepare(
       `UPDATE packages SET list_price_cents = ?, list_currency = ?, description = ?, updated_at = ? WHERE code = ?`,
     )
     .run(cents, currency, description, now, code);
-  writeAudit(
+  await writeAudit(
     actor,
     "package.update",
     "package",
@@ -632,20 +648,19 @@ export function updatePackage(actor: AuthUser, code: string, body: unknown) {
   );
 }
 
-export function insertImportedCustomers(actor: AuthUser, rows: CustomerInput[]): number {
+export async function insertImportedCustomers(actor: AuthUser, rows: CustomerInput[]): Promise<number> {
   if (rows.length === 0) return 0;
-  const db = getDb();
   const now = new Date().toISOString();
-  const statement = db.prepare(
-    `INSERT INTO customers (
-      id, customer_id, full_name, mobile, email, subscription_code, payment_date, amount_cents, currency,
-      payment_method, payment_reference, verification_status, created_at, updated_at, created_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-  );
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  await withTransaction(async () => {
+    const db = await getDb();
+    const statement = db.prepare(
+      `INSERT INTO customers (
+        id, customer_id, full_name, mobile, email, subscription_code, payment_date, amount_cents, currency,
+        payment_method, payment_reference, verification_status, created_at, updated_at, created_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+    );
     for (const value of rows) {
-      statement.run(
+      await statement.run(
         randomUUID(),
         value.customerId,
         value.fullName,
@@ -662,10 +677,6 @@ export function insertImportedCustomers(actor: AuthUser, rows: CustomerInput[]):
         actor.id,
       );
     }
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  });
   return rows.length;
 }

@@ -9,7 +9,7 @@ export async function PATCH(request: Request, context: Context) {
     assertSameOrigin(request);
     const user = await requireUser();
     const { id } = await context.params;
-    updateCustomer(user, id, await readBody(request));
+    await updateCustomer(user, id, await readBody(request));
     return jsonOk({ id });
   } catch (error) {
     return toErrorResponse(error);
@@ -21,7 +21,7 @@ export async function DELETE(request: Request, context: Context) {
     assertSameOrigin(request);
     const user = await requireUser();
     const { id } = await context.params;
-    deleteCustomer(user, id, await readBody(request));
+    await deleteCustomer(user, id, await readBody(request));
     return jsonOk({ ok: true });
   } catch (error) {
     return toErrorResponse(error);

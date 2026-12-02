@@ -3,7 +3,7 @@ import { LoginForm } from "@/components/auth-forms";
 import { getCurrentUser, hasUsers } from "@/lib/auth";
 
 export default async function LoginPage() {
-  if (!hasUsers()) redirect("/setup");
+  if (!(await hasUsers())) redirect("/setup");
   if (await getCurrentUser()) redirect("/dashboard");
   return <LoginForm />;
 }

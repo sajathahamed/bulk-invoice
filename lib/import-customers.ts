@@ -131,7 +131,8 @@ async function readRows(filename: string, bytes: Buffer): Promise<unknown[][]> {
 }
 
 export async function importCustomers(actor: AuthUser, filename: string, bytes: Buffer) {
-  if (bytes.length > 5 * 1024 * 1024) throw new HttpError(400, "The file is larger than 5 MB.");
+  const limit = process.env.VERCEL === "1" ? 4 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (bytes.length > limit) throw new HttpError(400, "The file is too large to import.");
   const table = await readRows(filename, bytes);
   if (table.length < 2) throw new HttpError(400, "The file needs a heading row and at least one customer row.");
   const headerRow = table[0].map((cell) => normaliseHeader(String(cell ?? "")));
@@ -157,7 +158,7 @@ export async function importCustomers(actor: AuthUser, filename: string, bytes: 
   if (table.length - 1 > 2000) {
     throw new HttpError(400, "Import at most 2,000 customer rows at a time.");
   }
-  const packages = listPackages();
+  const packages = await listPackages();
   const accepted: CustomerInput[] = [];
   const issues: ImportIssue[] = [];
   const seenIds = new Set<string>();
@@ -169,7 +170,7 @@ export async function importCustomers(actor: AuthUser, filename: string, bytes: 
     const read = (field: string) => source[columns.get(field) ?? -1] ?? "";
     const customerId = String(read("customerId") ?? "").trim();
     if (source.every((cell) => String(cell ?? "").trim() === "")) continue;
-    const parsed = parseCustomerFields(
+    const parsed = await parseCustomerFields(
       {
         customerId,
         fullName: read("fullName"),
@@ -198,7 +199,7 @@ export async function importCustomers(actor: AuthUser, filename: string, bytes: 
       });
       continue;
     }
-    const duplicates = findDuplicateHits(parsed.value);
+    const duplicates = await findDuplicateHits(parsed.value);
     if (duplicates.some((hit) => hit.reason === "Same customer ID")) {
       issues.push({
         row: index + 1,
@@ -226,9 +227,9 @@ export async function importCustomers(actor: AuthUser, filename: string, bytes: 
     accepted.push(parsed.value);
   }
 
-  const imported = insertImportedCustomers(actor, accepted);
+  const imported = await insertImportedCustomers(actor, accepted);
   const hardSkips = issues.filter((issue) => !issue.imported);
-  writeAudit(
+  await writeAudit(
     actor,
     "customer.import",
     "customer",

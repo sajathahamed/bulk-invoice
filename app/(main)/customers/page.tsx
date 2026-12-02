@@ -18,10 +18,10 @@ export default async function CustomersPage({
   const packageCode = one(params.package) ?? "";
   const page = Math.max(1, Number(one(params.page) ?? "1") || 1);
   const pageSize = 20;
-  const { rows, total } = listCustomers({ q, status, packageCode, page, pageSize });
-  const duplicates = findDuplicateGroups();
-  const duplicateIds = duplicateCustomerIds();
-  const packages = listPackages();
+  const { rows, total } = await listCustomers({ q, status, packageCode, page, pageSize });
+  const duplicates = await findDuplicateGroups();
+  const duplicateIds = await duplicateCustomerIds();
+  const packages = await listPackages();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const query = new URLSearchParams();
   if (q) query.set("q", q);

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
-import { asString, dataDir, getDb } from "@/lib/db";
+import { asString, dataDir, getDb, withTransaction } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { HttpError } from "@/lib/http";
 import type { AuthUser } from "@/lib/types";
@@ -13,6 +13,11 @@ const SESSION_HOURS = 12;
 const attempts = new Map<string, { count: number; reset: number }>();
 
 function secret(): Buffer {
+  const fromEnv = process.env.SESSION_SECRET?.trim();
+  if (fromEnv && fromEnv.length >= 32) return Buffer.from(fromEnv);
+  if (process.env.VERCEL === "1") {
+    throw new Error("Set SESSION_SECRET in Vercel to a random string of at least 32 characters.");
+  }
   const file = path.join(dataDir(), "session.secret");
   if (!fs.existsSync(file)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -44,8 +49,9 @@ function readToken(token: string | undefined): { sid: string } | null {
   }
 }
 
-export function hasUsers(): boolean {
-  const row = getDb().prepare("SELECT COUNT(*) AS n FROM users").get() as { n?: number | bigint } | undefined;
+export async function hasUsers(): Promise<boolean> {
+  const db = await getDb();
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM users").get();
   return Number(row?.n ?? 0) > 0;
 }
 
@@ -53,7 +59,8 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   const jar = await cookies();
   const parsed = readToken(jar.get(COOKIE)?.value);
   if (!parsed) return null;
-  const row = getDb()
+  const db = await getDb();
+  const row = await db
     .prepare(
       `SELECT u.id, u.username, u.display_name, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
@@ -62,7 +69,7 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     .get(parsed.sid);
   if (!row) return null;
   if (asString(row, "expires_at") < new Date().toISOString()) {
-    getDb().prepare("DELETE FROM sessions WHERE id = ?").run(parsed.sid);
+    await db.prepare("DELETE FROM sessions WHERE id = ?").run(parsed.sid);
     return null;
   }
   return {
@@ -90,10 +97,11 @@ async function setSessionCookie(token: string) {
   });
 }
 
-function createSession(userId: string): string {
+async function createSession(userId: string): Promise<string> {
   const sessionId = randomUUID();
   const expires = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000).toISOString();
-  getDb()
+  const db = await getDb();
+  await db
     .prepare("INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
     .run(sessionId, userId, expires, new Date().toISOString());
   return sign(sessionId, Date.now() + SESSION_HOURS * 60 * 60 * 1000);
@@ -137,7 +145,7 @@ function recordFailure(key: string) {
 }
 
 export async function setupAdministrator(body: unknown) {
-  if (hasUsers()) throw new HttpError(403, "An administrator account already exists.");
+  if (await hasUsers()) throw new HttpError(403, "An administrator account already exists.");
   const input = body as { username?: unknown; password?: unknown; displayName?: unknown };
   const username = String(input.username ?? "").trim();
   const displayName = String(input.displayName ?? "").trim().replace(/\s+/g, " ");
@@ -149,12 +157,13 @@ export async function setupAdministrator(body: unknown) {
   }
   const id = randomUUID();
   const passwordHash = await bcrypt.hash(password, 12);
-  getDb()
+  const db = await getDb();
+  await db
     .prepare("INSERT INTO users (id, username, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(id, username, passwordHash, displayName, new Date().toISOString());
   const user = { id, username, displayName, sessionId: "" };
-  writeAudit(user, "auth.setup", "user", id, `Created the administrator account ${username}.`);
-  await setSessionCookie(createSession(id));
+  await writeAudit(user, "auth.setup", "user", id, `Created the administrator account ${username}.`);
+  await setSessionCookie(await createSession(id));
 }
 
 export async function login(body: unknown, request: Request) {
@@ -163,8 +172,9 @@ export async function login(body: unknown, request: Request) {
   const password = String(input.password ?? "");
   const key = rateKey(username || "blank", request);
   assertNotLimited(key);
+  const db = await getDb();
   const row = username
-    ? getDb().prepare("SELECT id, username, password_hash, display_name FROM users WHERE username = ?").get(username)
+    ? await db.prepare("SELECT id, username, password_hash, display_name FROM users WHERE LOWER(username) = LOWER(?)").get(username)
     : undefined;
   const hash = row ? asString(row, "password_hash") : "$2a$12$abcdefghijklmnopqrstuuV9o0yq1Qe2e1Qe2e1Qe2e1Qe2e1Qe2e";
   const match = await bcrypt.compare(password, hash).catch(() => false);
@@ -178,15 +188,16 @@ export async function login(body: unknown, request: Request) {
     username: asString(row, "username"),
     displayName: asString(row, "display_name"),
   };
-  writeAudit(user, "auth.login", "user", user.id, `Signed in as ${user.username}.`);
-  await setSessionCookie(createSession(user.id));
+  await writeAudit(user, "auth.login", "user", user.id, `Signed in as ${user.username}.`);
+  await setSessionCookie(await createSession(user.id));
 }
 
 export async function logout() {
   const user = await getCurrentUser();
   if (user) {
-    getDb().prepare("DELETE FROM sessions WHERE id = ?").run(user.sessionId);
-    writeAudit(user, "auth.logout", "user", user.id, `Signed out ${user.username}.`);
+    const db = await getDb();
+    await db.prepare("DELETE FROM sessions WHERE id = ?").run(user.sessionId);
+    await writeAudit(user, "auth.logout", "user", user.id, `Signed out ${user.username}.`);
   }
   const jar = await cookies();
   jar.set(COOKIE, "", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 });
@@ -197,21 +208,17 @@ export async function changePassword(user: AuthUser, body: unknown) {
   const currentPassword = String(input.currentPassword ?? "");
   const newPassword = String(input.newPassword ?? "");
   assertPassword(newPassword);
-  const row = getDb().prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id);
+  const db = await getDb();
+  const row = await db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id);
   if (!row) throw new HttpError(401, "Sign in required.");
   const match = await bcrypt.compare(currentPassword, asString(row, "password_hash"));
   if (!match) throw new HttpError(400, "The current password is incorrect.");
   const passwordHash = await bcrypt.hash(newPassword, 12);
-  const db = getDb();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, user.id);
-    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
-    writeAudit(user, "auth.password", "user", user.id, "Changed the administrator password.");
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-  await setSessionCookie(createSession(user.id));
+  await withTransaction(async () => {
+    const tx = await getDb();
+    await tx.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, user.id);
+    await tx.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+    await writeAudit(user, "auth.password", "user", user.id, "Changed the administrator password.");
+  });
+  await setSessionCookie(await createSession(user.id));
 }

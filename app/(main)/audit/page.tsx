@@ -12,7 +12,7 @@ export default async function AuditPage({
   const raw = Array.isArray(params.page) ? params.page[0] : params.page;
   const page = Math.max(1, Number(raw ?? "1") || 1);
   const pageSize = 30;
-  const { rows, total } = listAudit(page, pageSize);
+  const { rows, total } = await listAudit(page, pageSize);
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
     <div>

@@ -10,15 +10,14 @@ import { listInvoicesForCustomer } from "@/lib/invoices";
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const customer = getCustomer(id);
+  const customer = await getCustomer(id);
   if (!customer) notFound();
-  const packages = listPackages();
+  const packages = await listPackages();
   const pkg = packages.find((item) => item.code === customer.subscriptionCode);
-  const issued = getIssuedInvoiceNumber(customer.id);
-  const invoices = listInvoicesForCustomer(customer.id);
-  const duplicates = findDuplicateHits(
-    { ...customer, amountCents: customer.amountCents },
-    customer.id,
+  const issued = await getIssuedInvoiceNumber(customer.id);
+  const invoices = await listInvoicesForCustomer(customer.id);
+  const duplicates = (
+    await findDuplicateHits({ ...customer, amountCents: customer.amountCents }, customer.id)
   ).filter((hit) => hit.reason !== "Same customer ID");
 
   return (

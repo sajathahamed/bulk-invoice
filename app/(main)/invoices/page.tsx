@@ -3,8 +3,8 @@ import { PageHeader, StatusBadge, secondaryButton } from "@/components/ui";
 import { formatDisplayDate, formatMoney } from "@/lib/format";
 import { listInvoices } from "@/lib/invoices";
 
-export default function InvoicesPage() {
-  const invoices = listInvoices();
+export default async function InvoicesPage() {
+  const invoices = await listInvoices();
   return (
     <div>
       <PageHeader

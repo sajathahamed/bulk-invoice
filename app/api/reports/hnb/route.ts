@@ -1,4 +1,6 @@
 import { writeAudit } from "@/lib/audit";
+
+export const maxDuration = 60;
 import { requireUser } from "@/lib/auth";
 import { todayInColombo } from "@/lib/format";
 import { fileResponse, toErrorResponse } from "@/lib/http";
@@ -14,9 +16,9 @@ export async function GET(request: Request) {
       to: url.searchParams.get("to") ?? undefined,
       currency: url.searchParams.get("currency") ?? undefined,
     };
-    const invoices = listHnb(filters);
+    const invoices = await listHnb(filters);
     const bytes = await buildHnbWorkbook(invoices, filters);
-    writeAudit(user, "report.hnb", "report", null, `Exported the HNB submission report with ${invoices.length} invoices.`);
+    await writeAudit(user, "report.hnb", "report", null, `Exported the HNB submission report with ${invoices.length} invoices.`);
     return fileResponse(
       bytes,
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

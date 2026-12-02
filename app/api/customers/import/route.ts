@@ -1,4 +1,6 @@
 import { requireUser } from "@/lib/auth";
+
+export const maxDuration = 60;
 import { importCustomers } from "@/lib/import-customers";
 import { assertSameOrigin, jsonOk, toErrorResponse } from "@/lib/http";
 

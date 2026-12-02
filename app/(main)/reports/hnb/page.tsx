@@ -16,7 +16,7 @@ export default async function HnbPage({
   const from = one(params.from) ?? "";
   const to = one(params.to) ?? "";
   const currency = one(params.currency) ?? "";
-  const invoices = listHnb({ from, to, currency });
+  const invoices = await listHnb({ from, to, currency });
   const totals = new Map<Currency, { count: number; cents: number }>();
   for (const invoice of invoices) {
     const current = totals.get(invoice.currency) ?? { count: 0, cents: 0 };

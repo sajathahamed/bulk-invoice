@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
+import { currentLogo } from "@/lib/branding";
 import { COMPANY, RECONSTRUCTED_LABEL, RECONSTRUCTION_NOTE } from "@/lib/company";
-import { dataDir } from "@/lib/db";
 import { formatDisplayDate, formatMoney } from "@/lib/format";
 import type { InvoiceRecord } from "@/lib/types";
 
@@ -30,12 +30,10 @@ function isWinAnsi(value: string): boolean {
   return true;
 }
 
-function readLogo(): { bytes: Uint8Array; kind: "png" | "jpg" } | null {
-  const png = path.join(dataDir(), "logo.png");
-  const jpg = path.join(dataDir(), "logo.jpg");
-  if (fs.existsSync(png)) return { bytes: fs.readFileSync(png), kind: "png" };
-  if (fs.existsSync(jpg)) return { bytes: fs.readFileSync(jpg), kind: "jpg" };
-  return null;
+async function readLogo(): Promise<{ bytes: Uint8Array; kind: "png" | "jpg" } | null> {
+  const logo = await currentLogo();
+  if (!logo) return null;
+  return { bytes: logo.bytes, kind: logo.type === "image/png" ? "png" : "jpg" };
 }
 
 function wrap(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
@@ -101,7 +99,7 @@ export async function renderInvoicePdf(invoice: InvoiceRecord): Promise<Uint8Arr
   }
 
   page.drawRectangle({ x: 0, y: 760, width: 595.28, height: 82, color: pine });
-  const logo = readLogo();
+  const logo = await readLogo();
   let textX = 48;
   if (logo) {
     const image = logo.kind === "png" ? await pdf.embedPng(logo.bytes) : await pdf.embedJpg(logo.bytes);

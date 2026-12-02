@@ -21,8 +21,8 @@ function moneyLines(totals: { currency: Currency; cents: number }[], empty = "No
   );
 }
 
-export default function DashboardPage() {
-  const stats = getDashboard();
+export default async function DashboardPage() {
+  const stats = await getDashboard();
   const monthly = stats.packages.find((pkg) => pkg.code === "monthly")?.customers ?? 0;
   const yearly = stats.packages.find((pkg) => pkg.code === "yearly")?.customers ?? 0;
   const cards = [
