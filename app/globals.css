@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --color-pine: #143d2c;
+  --color-pine-dark: #0c2419;
+  --color-pine-mid: #1f6b45;
+  --color-pine-soft: #e7f4ec;
+  --color-ink: #14221c;
+  --color-muted: #5c6f66;
+  --color-line: #d5e2da;
+  --color-canvas: #f4f7f5;
+  --color-danger: #8d2b24;
+  --font-sans: "Segoe UI", "Source Sans 3", sans-serif;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
+:focus-visible {
+  outline: 2px solid #143d2c;
+  outline-offset: 2px;
+}
