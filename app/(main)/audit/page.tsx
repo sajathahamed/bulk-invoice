@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { browserMode } from "@/lib/browser-mode";
 import { PageHeader, secondaryButton } from "@/components/ui";
 import { listAudit } from "@/lib/audit";
 import { formatDateTime } from "@/lib/format";
@@ -8,6 +9,7 @@ export default async function AuditPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  if (browserMode()) return null;
   const params = await searchParams;
   const raw = Array.isArray(params.page) ? params.page[0] : params.page;
   const page = Math.max(1, Number(raw ?? "1") || 1);

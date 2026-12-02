@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
 import { COMPANY } from "@/lib/company";
+import { browserMode } from "@/lib/browser-mode";
 import { databaseConfigured, databaseUrl, hasSessionSecret, isVercel } from "@/lib/runtime-env";
 
 export const metadata = { title: "Connect the database" };
 
 export default function SetupDatabasePage() {
-  if (databaseConfigured() || !isVercel()) redirect("/");
+  if (browserMode() || databaseConfigured() || !isVercel()) redirect("/");
   const needsDatabase = !databaseUrl();
   const needsSecret = !hasSessionSecret();
   return (

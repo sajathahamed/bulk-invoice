@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { BrowserBridge } from "@/components/browser-app";
 import "./globals.css";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <BrowserBridge />
+        {children}
+      </body>
     </html>
   );
 }

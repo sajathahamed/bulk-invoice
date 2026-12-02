@@ -1,16 +1,7 @@
 import { NextResponse } from "next/server";
+import { HttpError } from "@/lib/http-error";
 
-export class HttpError extends Error {
-  status: number;
-  details: Record<string, unknown> | undefined;
-
-  constructor(status: number, message: string, details?: Record<string, unknown>) {
-    super(message);
-    this.name = "HttpError";
-    this.status = status;
-    this.details = details;
-  }
-}
+export { HttpError } from "@/lib/http-error";
 
 export function jsonOk(data: unknown, status = 200) {
   return NextResponse.json(data, {

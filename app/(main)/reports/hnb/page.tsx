@@ -1,4 +1,5 @@
 import { PageHeader, secondaryButton } from "@/components/ui";
+import { browserMode } from "@/lib/browser-mode";
 import { centsToAmount, formatMoney } from "@/lib/format";
 import { listHnb } from "@/lib/invoices";
 import type { Currency } from "@/lib/types";
@@ -12,6 +13,7 @@ export default async function HnbPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  if (browserMode()) return null;
   const params = await searchParams;
   const from = one(params.from) ?? "";
   const to = one(params.to) ?? "";

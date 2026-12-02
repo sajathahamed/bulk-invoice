@@ -26,10 +26,12 @@ function active(pathname: string, href: string) {
 export function Shell({
   user,
   hasLogo,
+  logoSrc,
   children,
 }: {
   user: { displayName: string; username: string };
   hasLogo: boolean;
+  logoSrc?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -68,7 +70,7 @@ export function Shell({
           {hasLogo ? (
             // User-supplied company logo is served only to signed-in administrators.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src="/api/branding/logo" alt="" className="h-10 w-10 rounded-lg bg-white object-contain" />
+            <img src={logoSrc ?? "/api/branding/logo"} alt="" className="h-10 w-10 rounded-lg bg-white object-contain" />
           ) : (
             <Logo />
           )}

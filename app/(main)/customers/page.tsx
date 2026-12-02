@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { browserMode } from "@/lib/browser-mode";
 import { PageHeader, StatusBadge, secondaryButton } from "@/components/ui";
 import { duplicateCustomerIds, findDuplicateGroups, listCustomers, listPackages } from "@/lib/customers";
 import { formatDisplayDate, formatMoney } from "@/lib/format";
@@ -12,6 +13,7 @@ export default async function CustomersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  if (browserMode()) return null;
   const params = await searchParams;
   const q = one(params.q) ?? "";
   const status = one(params.status) ?? "";

@@ -1,9 +1,11 @@
 import { BulkGenerator } from "@/components/bulk-generator";
+import { browserMode } from "@/lib/browser-mode";
 import { PageHeader } from "@/components/ui";
 import { RECONSTRUCTED_LABEL, RECONSTRUCTION_NOTE } from "@/lib/company";
 import { listInvoiceableCustomers, listPackages } from "@/lib/customers";
 
 export default async function GeneratePage() {
+  if (browserMode()) return null;
   const customers = await listInvoiceableCustomers();
   const packages = await listPackages();
   return (

@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { browserMode } from "@/lib/browser-mode";
 import { PageHeader, StatusBadge, secondaryButton } from "@/components/ui";
 import { formatDisplayDate, formatMoney } from "@/lib/format";
 import { listInvoices } from "@/lib/invoices";
 
 export default async function InvoicesPage() {
+  if (browserMode()) return null;
   const invoices = await listInvoices();
   return (
     <div>

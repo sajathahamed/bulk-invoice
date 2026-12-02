@@ -1,6 +1,17 @@
 import type { NextConfig } from "next";
 
+const hasDatabase = Boolean(
+  process.env.POSTGRES_URL ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    process.env.DATABASE_URL_UNPOOLED ||
+    process.env.POSTGRES_PRISMA_URL,
+);
+
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_BROWSER_MODE: process.env.VERCEL === "1" && !hasDatabase ? "1" : "",
+  },
   poweredByHeader: false,
   serverExternalPackages: ["exceljs", "bcryptjs", "pdf-lib", "@pdf-lib/fontkit", "postgres"],
   async headers() {

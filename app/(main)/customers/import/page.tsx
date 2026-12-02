@@ -1,7 +1,9 @@
 import { ImportPanel } from "@/components/import-panel";
 import { PageHeader } from "@/components/ui";
+import { browserMode } from "@/lib/browser-mode";
 
 export default function ImportPage() {
+  if (browserMode()) return null;
   return (
     <div>
       <PageHeader

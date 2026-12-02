@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { browserMode } from "@/lib/browser-mode";
 import { notFound } from "next/navigation";
 import { CustomerForm } from "@/components/customer-form";
 import { DeleteCustomer } from "@/components/record-actions";
@@ -9,6 +10,7 @@ import { formatDateTime, formatDisplayDate, formatMoney } from "@/lib/format";
 import { listInvoicesForCustomer } from "@/lib/invoices";
 
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
+  if (browserMode()) return null;
   const { id } = await params;
   const customer = await getCustomer(id);
   if (!customer) notFound();

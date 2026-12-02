@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { browserMode } from "@/lib/browser-mode";
 import { notFound } from "next/navigation";
 import { InvoiceSheet } from "@/components/invoice-sheet";
 import { VoidPanel } from "@/components/record-actions";
@@ -6,6 +7,7 @@ import { PageHeader, secondaryButton } from "@/components/ui";
 import { getInvoice } from "@/lib/invoices";
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  if (browserMode()) return null;
   const { id } = await params;
   const invoice = await getInvoice(id);
   if (!invoice) notFound();

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { browserMode } from "@/lib/browser-mode";
 import { PageHeader, StatusBadge } from "@/components/ui";
 import { formatDisplayDate, formatMoney } from "@/lib/format";
 import { getDashboard } from "@/lib/stats";
@@ -22,6 +23,7 @@ function moneyLines(totals: { currency: Currency; cents: number }[], empty = "No
 }
 
 export default async function DashboardPage() {
+  if (browserMode()) return null;
   const stats = await getDashboard();
   const monthly = stats.packages.find((pkg) => pkg.code === "monthly")?.customers ?? 0;
   const yearly = stats.packages.find((pkg) => pkg.code === "yearly")?.customers ?? 0;
